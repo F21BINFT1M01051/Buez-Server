@@ -10,7 +10,14 @@ module.exports = async (req, res) => {
     const planType = req.body.planType; // "monthly" or "yearly"
 
     const priceId = PRICE_IDS[planType]?.[userCurrency];
-    if (!priceId) throw new Error("Price ID not found for selected currency");
+    if (!priceId) {
+      // Respond instead of throwing outside the try (unhandled 500, no JSON).
+      return res.status(400).json({
+        success: false,
+        code: "PRICE_NOT_FOUND",
+        message: "Price ID not found for selected currency",
+      });
+    }
 
     try {
       const setupIntent = await stripe.setupIntents.retrieve(setupIntentId);

@@ -27,6 +27,23 @@ async function resolveUserId(object, subscriptionId) {
 }
 
 /**
+ * The app's planType for a subscription. A promotional plan stored in the
+ * subscription's metadata (e.g. "christmasYearly", set by the subscribe /
+ * upgrade endpoints) wins over the Stripe interval, so it is written by the
+ * server itself and survives every renewal. Subscriptions without that
+ * metadata keep the previous behaviour ("monthly" / "yearly").
+ */
+function resolvePlanType(subscription, ...intervals) {
+  const fromMetadata = subscription?.metadata?.planType;
+  if (fromMetadata) return fromMetadata;
+  for (const interval of intervals) {
+    const planType = toPlanType(interval);
+    if (planType) return planType;
+  }
+  return null;
+}
+
+/**
  * Writes the user's access state.
  *
  * The webhook endpoint receives ALL Stripe events and delivery is NOT ordered,
@@ -133,9 +150,15 @@ async function saveSubscription(invoice, meta = {}) {
       );
     }
 
-    const planType =
-      toPlanType(planInterval) ||
-      toPlanType(subscription?.items?.data?.[0]?.plan?.interval);
+    const planType = resolvePlanType(
+      subscription,
+      planInterval,
+      subscription?.items?.data?.[0]?.plan?.interval
+    );
+    const offer = subscription?.metadata?.offer || null;
+    const discountAmount = Array.isArray(invoice.total_discount_amounts)
+      ? invoice.total_discount_amounts.reduce((sum, d) => sum + (d?.amount || 0), 0) / 100
+      : 0;
 
     // merge so an out-of-order event can't wipe fields already stored
     await db
@@ -154,6 +177,8 @@ async function saveSubscription(invoice, meta = {}) {
           status,
           periodStart,
           periodEnd,
+          offer,
+          discountAmount,
         },
         { merge: true }
       );
@@ -182,6 +207,8 @@ async function saveSubscription(invoice, meta = {}) {
           planInterval,
           productId,
           status: subscription.status,
+          offer,
+          discountAmount,
         },
         webhook: true,
       },
@@ -216,7 +243,10 @@ async function handleSubscriptionUpdated(subscription, meta = {}) {
   }
 
   const { periodStart, periodEnd } = getPeriodDates(subscription);
-  const planType = toPlanType(subscription?.items?.data?.[0]?.plan?.interval);
+  const planType = resolvePlanType(
+    subscription,
+    subscription?.items?.data?.[0]?.plan?.interval
+  );
   const isActive = ["active", "trialing"].includes(subscription.status);
 
   try {

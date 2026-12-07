@@ -1,21 +1,21 @@
 const stripe = require("../stripe-server");
+const { resolveCustomerId } = require("../stripe-customer");
 
 module.exports = async (req, res) => {
   if (req.method === "POST") {
     const { email, userId } = req.body;
 
     try {
-      const customer = await stripe.customers.create({
-        email,
-        metadata: { userId },
-      });
+      // Reuse the user's Customer (the one that owns their subscription) so
+      // the card collected here can actually be charged by an upgrade.
+      const { customerId } = await resolveCustomerId({ userId, email });
       const setupIntent = await stripe.setupIntents.create({
-        customer: customer.id,
+        customer: customerId,
         payment_method_types: ["card"],
       });
       res.status(200).json({
         setupIntentClientSecret: setupIntent.client_secret,
-        customerId: customer.id,
+        customerId,
       });
     } catch (error) {
       console.error("SetupIntent Error:", error);
