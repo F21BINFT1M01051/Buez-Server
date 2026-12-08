@@ -13,7 +13,7 @@ off (`available: false`).
 2. **Invite link.** `https://buez-server-khaki.vercel.app/invite/<CODE>`
    - iOS with the app installed: Universal Link (the AASA file covers `/*`) →
      the app saves the code.
-   - Everyone else: landing page (`api/invite.js`) with the code, a copy button,
+   - Everyone else: landing page (`lib/referral/invitePage.js`, served by `api/referral.js`) with the code, a copy button,
      *Open in Büez* (`buez://invite/<CODE>`) and store links.
 3. **Code entry.** The code is applied by `POST /api/referral/apply`:
    - automatically after signup/login when it came from a link,
@@ -111,6 +111,11 @@ match /referralDevices/{id}     { allow read, write: if false; }
 ```
 
 ## Deployment
+
+> The Hobby plan allows at most **12 serverless functions** per deployment and
+> every `api/*.js` file is one. There are exactly 12 now, so new endpoints
+> must be added as actions of an existing function, like `api/referral.js`.
+> A 13th file makes the whole deployment fail, and the previous one stays live.
 
 1. Merge to `master`. Vercel deploys **only `master`** for this project, so
    this goes straight to production. The endpoints are additive: existing

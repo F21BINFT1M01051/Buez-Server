@@ -9,10 +9,14 @@
  *   activity { action, refId }   → "post" | "application" — qualifies a referral
  *   redeem   { rewardId }        → spend points on a reward
  *   boost    { postId }          → spend one Boost credit on an own post
+ *
+ * Also GET /invite/<CODE> → ?action=invite (public landing page). It lives in
+ * this function because the Hobby plan allows at most 12 functions.
  */
 
 const { requireUser, HttpError } = require("../lib/referral/auth");
 const service = require("../lib/referral/service");
+const renderInvitePage = require("../lib/referral/invitePage");
 
 const handlers = {
   me: (user, body) => service.getSummary(user, body.deviceId),
@@ -23,6 +27,8 @@ const handlers = {
 };
 
 module.exports = async (req, res) => {
+  if (req.query.action === "invite") return renderInvitePage(req, res);
+
   res.setHeader("Cache-Control", "no-store");
 
   if (req.method !== "POST") {
