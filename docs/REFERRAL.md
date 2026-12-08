@@ -112,6 +112,11 @@ match /referralDevices/{id}     { allow read, write: if false; }
 
 ## Deployment
 
+> **Testing switch:** `enforceDeviceChecks` in `lib/referral/config.js` is
+> `false` while the feature is tested on a single phone. **Set it to `true`
+> before the app release**, otherwise several accounts on one phone can
+> refer each other.
+
 > The Hobby plan allows at most **12 serverless functions** per deployment and
 > every `api/*.js` file is one. There are exactly 12 now, so new endpoints
 > must be added as actions of an existing function, like `api/referral.js`.
