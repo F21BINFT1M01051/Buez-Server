@@ -74,6 +74,16 @@
     },
 
     {
+      "src": "/api/referral/([a-z]+)",
+      "dest": "/api/referral.js?action=$1",
+      "methods": ["POST", "OPTIONS"]
+    },
+    {
+      "src": "/invite/([A-Za-z0-9-]{1,16})/?",
+      "dest": "/api/invite.js?code=$1",
+      "methods": ["GET", "HEAD"]
+    },
+    {
       "src": "/buez-support",
       "dest": "/public/buez-support.html"
     },
