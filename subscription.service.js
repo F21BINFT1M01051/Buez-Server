@@ -27,6 +27,24 @@ async function resolveUserId(object, subscriptionId) {
 }
 
 /**
+ * Subscription id of an invoice, for every Stripe API version the webhook
+ * endpoint may be on. Webhook payloads use the ENDPOINT's API version, not the
+ * SDK's: from 2025-03-31 ("basil") `invoice.subscription` is gone and lives at
+ * `invoice.parent.subscription_details.subscription`. Never falls back to the
+ * invoice id (retrieving "in_..." as a subscription fails the whole event).
+ */
+function getInvoiceSubscriptionId(invoice) {
+  const idOf = (v) => (typeof v === "string" ? v : v?.id || null);
+  return (
+    idOf(invoice?.subscription) ||
+    idOf(invoice?.parent?.subscription_details?.subscription) ||
+    idOf(invoice?.lines?.data?.[0]?.parent?.subscription_item_details?.subscription) ||
+    idOf(invoice?.lines?.data?.[0]?.subscription) ||
+    null
+  );
+}
+
+/**
  * The app's planType for a subscription. A promotional plan stored in the
  * subscription's metadata (e.g. "christmasYearly", set by the subscribe /
  * upgrade endpoints) wins over the Stripe interval, so it is written by the
@@ -109,7 +127,7 @@ async function updateUserSubscriptionState(userId, fields, options = {}) {
  * This is the only event that grants access.
  */
 async function saveSubscription(invoice, meta = {}) {
-  const subscriptionId = invoice.subscription || invoice.id;
+  const subscriptionId = getInvoiceSubscriptionId(invoice);
   const userId = await resolveUserId(invoice, subscriptionId);
 
   // customer.subscription.* deliver a Subscription (no amount_paid).
@@ -117,9 +135,12 @@ async function saveSubscription(invoice, meta = {}) {
     typeof invoice.amount_paid === "number" ? invoice.amount_paid / 100 : 0;
   const currency = invoice.currency;
   const createdAt = new Date(invoice.created * 1000);
-  const planId = invoice?.lines?.data?.[0]?.plan?.id || null;
-  const planInterval = invoice?.lines?.data?.[0]?.plan?.interval || null;
-  const productId = invoice?.lines?.data?.[0]?.plan?.product || null;
+  // Line `plan` exists up to API 2025-02; newer versions only have `pricing`.
+  // Missing values are filled from the retrieved subscription below.
+  const line = invoice?.lines?.data?.[0];
+  let planId = line?.plan?.id || line?.pricing?.price_details?.price || null;
+  let planInterval = line?.plan?.interval || null;
+  let productId = line?.plan?.product || line?.pricing?.price_details?.product || null;
   const status = invoice.status;
 
   // Nothing to attach this payment to. Don't throw: Stripe would keep
@@ -144,6 +165,16 @@ async function saveSubscription(invoice, meta = {}) {
 
     const { periodStart, periodEnd } = getPeriodDates(subscription);
 
+    // The SDK is pinned to 2024-12-18.acacia, so the retrieved subscription
+    // always has item.price / item.plan even when the event payload did not.
+    const item = subscription?.items?.data?.[0];
+    planId = planId || item?.price?.id || item?.plan?.id || null;
+    planInterval =
+      planInterval || item?.price?.recurring?.interval || item?.plan?.interval || null;
+    const itemProduct = item?.price?.product || item?.plan?.product || null;
+    productId =
+      productId || (typeof itemProduct === "string" ? itemProduct : itemProduct?.id) || null;
+
     if (!periodStart || !periodEnd) {
       console.warn(
         `saveSubscription: period dates unavailable for subscription ${subscriptionId}.`
@@ -153,7 +184,8 @@ async function saveSubscription(invoice, meta = {}) {
     const planType = resolvePlanType(
       subscription,
       planInterval,
-      subscription?.items?.data?.[0]?.plan?.interval
+      subscription?.items?.data?.[0]?.plan?.interval,
+      subscription?.items?.data?.[0]?.price?.recurring?.interval
     );
     const offer = subscription?.metadata?.offer || null;
     const discountAmount = Array.isArray(invoice.total_discount_amounts)
@@ -245,7 +277,8 @@ async function handleSubscriptionUpdated(subscription, meta = {}) {
   const { periodStart, periodEnd } = getPeriodDates(subscription);
   const planType = resolvePlanType(
     subscription,
-    subscription?.items?.data?.[0]?.plan?.interval
+    subscription?.items?.data?.[0]?.plan?.interval,
+    subscription?.items?.data?.[0]?.price?.recurring?.interval
   );
   const isActive = ["active", "trialing"].includes(subscription.status);
 
@@ -353,7 +386,7 @@ async function handleSubscriptionDeleted(subscription, meta = {}) {
  * period they paid for while Stripe retries. Recorded for visibility.
  */
 async function handlePaymentFailed(invoice) {
-  const subscriptionId = invoice.subscription || invoice.id;
+  const subscriptionId = getInvoiceSubscriptionId(invoice);
   const userId = await resolveUserId(invoice, subscriptionId);
 
   console.warn(
