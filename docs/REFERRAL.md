@@ -112,10 +112,12 @@ match /referralDevices/{id}     { allow read, write: if false; }
 
 ## Deployment
 
-> **Testing switch:** `enforceDeviceChecks` in `lib/referral/config.js` is
-> `false` while the feature is tested on a single phone. **Set it to `true`
-> before the app release**, otherwise several accounts on one phone can
-> refer each other.
+> **Testing switches** in `lib/referral/config.js` — reset both **before the
+> app release**:
+> - `enforceDeviceChecks: false` → `true` (otherwise several accounts on one
+>   phone can refer each other)
+> - `holdHours: 0` → `24` (otherwise points are paid before the activity can
+>   be checked again)
 
 > The Hobby plan allows at most **12 serverless functions** per deployment and
 > every `api/*.js` file is one. There are exactly 12 now, so new endpoints
